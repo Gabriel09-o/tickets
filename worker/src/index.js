@@ -43,12 +43,12 @@ async function notify(request, env) {
   return json({ ok: true });
 }
 
-// ---------- Agente de IA (2 herramientas) ----------
-const TOOLS = [
+// ---------- Agente de IA con Gemini (2 herramientas) ----------
+const FUNCTIONS = [
   {
     name: "list_tickets",
     description: "Lista los tickets. Se puede filtrar por estado.",
-    input_schema: {
+    parameters: {
       type: "object",
       properties: { status: { type: "string", enum: ["OPEN", "IN_PROGRESS", "CLOSED"] } },
     },
@@ -56,9 +56,9 @@ const TOOLS = [
   {
     name: "get_ticket",
     description: "Obtiene el detalle de un ticket por su id.",
-    input_schema: {
+    parameters: {
       type: "object",
-      properties: { id: { type: "number" } },
+      properties: { id: { type: "integer" } },
       required: ["id"],
     },
   },
@@ -75,42 +75,42 @@ async function callTool(name, input, env) {
 
 async function agent(request, env) {
   const { question } = await request.json();
-  const messages = [{ role: "user", content: question }];
+  const contents = [{ role: "user", parts: [{ text: question }] }];
 
   for (let i = 0; i < 5; i++) {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": env.ANTHROPIC_API_KEY,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: env.MODEL,
-        max_tokens: 1024,
-        system: "Eres un asistente de soporte. Responde en español, breve, usando las herramientas para leer los tickets.",
-        tools: TOOLS,
-        messages,
-      }),
-    });
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${env.MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: "Eres un asistente de soporte. Responde en español, breve, usando las herramientas para leer los tickets." }],
+          },
+          tools: [{ functionDeclarations: FUNCTIONS }],
+          contents,
+        }),
+      }
+    );
     const data = await res.json();
-    if (data.type === "error") return json({ error: data.error.message }, 502);
+    if (data.error) return json({ error: data.error.message }, 502);
 
-    messages.push({ role: "assistant", content: data.content });
-    if (data.stop_reason !== "tool_use") {
-      const answer = data.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+    const content = data.candidates?.[0]?.content;
+    if (!content) return json({ error: "El modelo no devolvió respuesta" }, 502);
+    contents.push(content);
+
+    const calls = (content.parts || []).filter((p) => p.functionCall);
+    if (calls.length === 0) {
+      const answer = (content.parts || []).map((p) => p.text || "").join("\n");
       return json({ answer });
     }
 
-    const results = [];
-    for (const block of data.content.filter((b) => b.type === "tool_use")) {
-      results.push({
-        type: "tool_result",
-        tool_use_id: block.id,
-        content: await callTool(block.name, block.input, env),
-      });
+    const responses = [];
+    for (const p of calls) {
+      const result = await callTool(p.functionCall.name, p.functionCall.args || {}, env);
+      responses.push({ functionResponse: { name: p.functionCall.name, response: { result } } });
     }
-    messages.push({ role: "user", content: results });
+    contents.push({ role: "user", parts: responses });
   }
   return json({ answer: "No pude completar la consulta." });
 }

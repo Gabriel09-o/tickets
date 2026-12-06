@@ -3,5 +3,5 @@ main = "src/index.js"
 compatibility_date = "2024-11-01"
 
 [vars]
-BACKEND_URL = "https://REEMPLAZA-TU-BACKEND.up.railway.app"
-MODEL = "claude-sonnet-5-5"
+BACKEND_URL = "https://tickets-o2bv.onrender.com"
+MODEL = "gemini-2.5-flash"
