@@ -1,0 +1,11 @@
+# Tareas
+- [ ] T1 Entidad Ticket + repositorio (RF1)
+- [ ] T2 TicketController CRUD (RF1)
+- [ ] T3 NotificationService llama al Worker (RF2)
+- [ ] T4 Worker /notify con SendGrid (RF2)
+- [ ] T5 Worker /agent con 2 tools (RF3)
+- [ ] T6 Frontend Angular: lista, formulario, chat (RF4)
+- [ ] T7 Despliegue MySQL + backend en Railway (CLI)
+- [ ] T8 Despliegue Worker con Wrangler
+- [ ] T9 Despliegue frontend en Vercel
+- [ ] T10 Verificar criterios CA1-CA5

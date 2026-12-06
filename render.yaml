@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: tickets-backend
+    runtime: docker
+    rootDir: backend
+    plan: free
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: WORKER_URL
+        sync: false
+      - key: WORKER_TOKEN
+        sync: false
