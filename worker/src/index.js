@@ -18,28 +18,32 @@ export default {
       if (url.pathname === "/agent") return await agent(request, env);
       return json({ error: "Ruta no encontrada" }, 404);
     } catch (e) {
-      return json({ error: e.message }, 500);
+      return json({ error: `${e.name}: ${e.message}` }, 500);
     }
   },
 };
 
 // ---------- Notificaciones (SendGrid) ----------
 async function notify(request, env) {
-  if (request.headers.get("Authorization") !== `Bearer ${env.WORKER_TOKEN}`) {
+  const sent = (request.headers.get("Authorization") || "").trim();
+  if (sent !== `Bearer ${(env.WORKER_TOKEN || "").trim()}`) {
     return json({ error: "No autorizado" }, 401);
   }
   const { to, subject, text } = await request.json();
   const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
-    headers: { Authorization: `Bearer ${env.SENDGRID_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${(env.SENDGRID_API_KEY || "").trim()}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       personalizations: [{ to: [{ email: to }] }],
-      from: { email: env.FROM_EMAIL },
+      from: { email: (env.FROM_EMAIL || "").trim() },
       subject,
       content: [{ type: "text/plain", value: text }],
     }),
   });
-  if (!res.ok) return json({ error: await res.text() }, 502);
+  if (!res.ok) {
+    const detail = await res.text();
+    return json({ error: `SendGrid respondio ${res.status}: ${detail.slice(0, 400)} (largo key=${(env.SENDGRID_API_KEY || "").trim().length}, from=${(env.FROM_EMAIL || "").trim()})` }, 502);
+  }
   return json({ ok: true });
 }
 
@@ -78,11 +82,14 @@ async function agent(request, env) {
   const contents = [{ role: "user", parts: [{ text: question }] }];
 
   for (let i = 0; i < 5; i++) {
+    const model = (env.MODEL || "gemini-3.5-flash-lite").trim();
+    const apiKey = (env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) return json({ error: "Falta el secreto GEMINI_API_KEY en el Worker" }, 500);
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${env.MODEL}:generateContent`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: "POST",
-        headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           systemInstruction: {
             parts: [{ text: "Eres un asistente de soporte. Responde en español, breve, usando las herramientas para leer los tickets." }],
@@ -92,7 +99,13 @@ async function agent(request, env) {
         }),
       }
     );
-    const data = await res.json();
+    const raw = await res.text();
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return json({ error: `Gemini respondió ${res.status}: ${raw.slice(0, 300)} (modelo=${model}, largo key=${apiKey.length})` }, 502);
+    }
     if (data.error) return json({ error: data.error.message }, 502);
 
     const content = data.candidates?.[0]?.content;
